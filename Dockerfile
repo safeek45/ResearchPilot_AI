@@ -1,18 +1,21 @@
-FROM node:20-alpine AS build
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci
+# ReportLab/PyMuPDF ship wheels for this base image; no compiler is required.
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
-RUN npm run build
+COPY app ./app
 
-FROM nginx:1.27-alpine
+# The application creates these directories at startup, but mounting them keeps
+# uploaded PDFs, generated reports and the SQLite database across restarts.
+RUN mkdir -p /storage/uploaded_papers /storage/generated_reports
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 8000
 
-EXPOSE 80
-
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
